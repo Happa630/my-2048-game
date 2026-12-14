@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#faf8ef">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="2048">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>2048</title>
+<style>
+:root{--bg:#faf8ef;--board:#bbada0;--empty:#cdc1b4;--text:#776e65}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;min-height:100dvh;display:flex;justify-content:center;overscroll-behavior:none}
+.app{width:min(100%,480px);padding:calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 22px)}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+h1{font-size:clamp(42px,12vw,64px);line-height:1;margin:0;font-weight:800;letter-spacing:-3px;color:#776e65}
+.scores{display:flex;gap:7px}.scorebox{background:#bbada0;color:white;border-radius:6px;min-width:76px;text-align:center;padding:7px 10px;font-weight:700}
+.scorebox small{display:block;font-size:11px;text-transform:uppercase;opacity:.85}.scorebox strong{font-size:21px}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0 16px}
+p{margin:0;font-size:14px;line-height:1.45}
+button{border:0;border-radius:6px;background:#8f7a66;color:white;font-weight:700;padding:11px 14px;font-size:14px;cursor:pointer;touch-action:manipulation}
+button:active{filter:brightness(.92);transform:translateY(1px)}
+#board{background:var(--board);border-radius:8px;padding:9px;display:grid;grid-template-columns:repeat(4,1fr);gap:9px;aspect-ratio:1;touch-action:none;user-select:none}
+.cell{background:var(--empty);border-radius:5px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:clamp(23px,7vw,38px);letter-spacing:-1px;min-width:0}
+.v2{background:#eee4da;color:#776e65}.v4{background:#ede0c8;color:#776e65}.v8{background:#f2b179;color:#fff}.v16{background:#f59563;color:#fff}.v32{background:#f67c5f;color:#fff}.v64{background:#f65e3b;color:#fff}.v128{background:#edcf72;color:#fff;font-size:clamp(20px,6vw,32px)}.v256{background:#edcc61;color:#fff;font-size:clamp(20px,6vw,32px)}.v512{background:#edc850;color:#fff;font-size:clamp(20px,6vw,32px)}.v1024{background:#edc53f;color:#fff;font-size:clamp(17px,5vw,27px)}.v2048{background:#edc22e;color:#fff;font-size:clamp(17px,5vw,27px)}.vlarge{background:#3c3a32;color:#fff;font-size:clamp(16px,4.8vw,25px)}
+.controls{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(2,50px);gap:7px;justify-content:center;margin:18px auto 8px}
+.controls button{font-size:23px;padding:0;background:#a18b76}
+.controls .up{grid-column:2}.controls .left{grid-column:1;grid-row:2}.controls .down{grid-column:2;grid-row:2}.controls .right{grid-column:3;grid-row:2}
+.status{min-height:24px;text-align:center;font-weight:700;margin:8px 0}
+.note{text-align:center;color:#998f84;font-size:12px;margin-top:12px}
+.overlay{display:none;position:relative;background:#eee4da;border-radius:7px;padding:14px;text-align:center;margin-top:12px}
+.overlay.show{display:block}.overlay strong{display:block;font-size:23px;margin-bottom:6px}
+@media(min-width:430px){.app{padding-top:28px}}
+</style>
+</head>
+<body>
+<main class="app">
+<header><h1>2048</h1><div class="scores"><div class="scorebox"><small>スコア</small><strong id="score">0</strong></div><div class="scorebox"><small>ベスト</small><strong id="best">0</strong></div></div></header>
+<div class="toolbar"><p>同じ数字を合わせて<br>2048を目指そう。</p><button id="new">新しいゲーム</button></div>
+<div id="board" role="grid" aria-label="2048ゲーム盤"></div>
+<div class="status" id="status" aria-live="polite"></div>
+<div class="controls" aria-label="操作ボタン">
+<button class="up" data-dir="up" aria-label="上">↑</button>
+<button class="left" data-dir="left" aria-label="左">←</button>
+<button class="down" data-dir="down" aria-label="下">↓</button>
+<button class="right" data-dir="right" aria-label="右">→</button>
+</div>
+<div class="overlay" id="overlay"><strong id="overlay-title"></strong><span id="overlay-text"></span><br><button id="continue" style="margin-top:10px;display:none">続ける</button><button id="again" style="margin-top:10px">もう一度遊ぶ</button></div>
+<p class="note">スワイプまたは矢印ボタンで操作できます。記録はこの端末に保存されます。</p>
+</main>
+<script>
+(() => {
+ const $=id=>document.getElementById(id);
+ let board,score,best,won,keep,over;
+ const saved=(()=>{try{return JSON.parse(localStorage.getItem('2048-save')||'null')}catch{return null}})();
+ best=Number(localStorage.getItem('2048-best')||0);
+ function fresh(){board=Array(16).fill(0);score=0;won=false;keep=false;over=false;spawn();spawn();hideOverlay();save();render()}
+ function spawn(){const e=board.map((v,i)=>v===0?i:-1).filter(i=>i>=0);if(!e.length)return;const i=e[Math.floor(Math.random()*e.length)];board[i]=Math.random()<.9?2:4}
+ function save(){try{localStorage.setItem('2048-save',JSON.stringify({board,score,won,keep,over}))}catch{};localStorage.setItem('2048-best',String(best))}
+ function render(){
+  $('board').innerHTML='';
+  board.forEach(v=>{const c=document.createElement('div');c.className='cell '+(v?('v'+v):'');if(v>2048)c.className='cell vlarge';c.textContent=v||'';$('board').appendChild(c)});
+  $('score').textContent=score;$('best').textContent=best;
+ }
+ function slide(dir){
+  if(over||(won&&!keep))return;
+  const next=board.slice();let gained=0,moved=false;
+  for(let n=0;n<4;n++){
+   let ids;
+   if(dir==='left')ids=[0,1,2,3].map(c=>n*4+c);
+   if(dir==='right')ids=[3,2,1,0].map(c=>n*4+c);
+   if(dir==='up')ids=[0,1,2,3].map(r=>r*4+n);
+   if(dir==='down')ids=[3,2,1,0].map(r=>r*4+n);
+   const a=ids.map(i=>board[i]).filter(Boolean),out=[];
+   for(let j=0;j<a.length;j++){if(a[j]===a[j+1]){out.push(a[j]*2);gained+=a[j]*2;j++}else out.push(a[j])}
+   while(out.length<4)out.push(0);
+   ids.forEach((id,j)=>{if(next[id]!==out[j])moved=true;next[id]=out[j]});
+  }
+  if(!moved)return;
+  board=next;score+=gained;best=Math.max(best,score);spawn();
+  if(board.includes(2048)&&!won){won=true;showOverlay('2048達成！','おめでとうございます。',true)}
+  if(!board.includes(0)&&!['left','right','up','down'].some(d=>canMove(d))){over=true;showOverlay('ゲームオーバー','最終スコア：'+score,false)}
+  save();render();
+ }
+ function canMove(d){const old=board;const n=old.slice();for(let k=0;k<4;k++){let ids=d==='left'?[0,1,2,3].map(c=>k*4+c):d==='right'?[3,2,1,0].map(c=>k*4+c):d==='up'?[0,1,2,3].map(r=>r*4+k):[3,2,1,0].map(r=>r*4+k);let a=ids.map(i=>old[i]).filter(Boolean),o=[];for(let j=0;j<a.length;j++){if(a[j]===a[j+1]){o.push(a[j]*2);j++}else o.push(a[j])}while(o.length<4)o.push(0);ids.forEach((id,j)=>n[id]=o[j])}return n.some((v,i)=>v!==old[i])}
+ function showOverlay(title,msg,canContinue){$('overlay-title').textContent=title;$('overlay-text').textContent=msg;$('overlay').classList.add('show');$('continue').style.display=canContinue?'inline-block':'none';$('again').textContent=canContinue?'新しいゲーム':'もう一度遊ぶ';}
+ function hideOverlay(){$('overlay').classList.remove('show');$('status').textContent=''}
+ $('continue').onclick=()=>{keep=true;hideOverlay();save()};
+ $('again').onclick=fresh;$('new').onclick=fresh;
+ document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('click',()=>slide(b.dataset.dir)));
+ let sx=0,sy=0;
+ $('board').addEventListener('touchstart',e=>{const t=e.changedTouches[0];sx=t.clientX;sy=t.clientY},{passive:true});
+ $('board').addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;slide(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'))},{passive:true});
+ document.addEventListener('keydown',e=>{const d={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[e.key];if(d){e.preventDefault();slide(d)}});
+ if(saved&&Array.isArray(saved.board)&&saved.board.length===16){board=saved.board;score=saved.score||0;won=!!saved.won;keep=!!saved.keep;over=!!saved.over;if(over)showOverlay('ゲームオーバー','最終スコア：'+score,false);else if(won&&!keep)showOverlay('2048達成！','おめでとうございます。',true);render()}else fresh();
+ $('best').textContent=best;
+})();
+</script>
+<script>if("serviceWorker" in navigator && location.protocol!=="file:"){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}</script>\n</body>
+</html>
